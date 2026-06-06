@@ -1,8 +1,17 @@
 # Hardware
 
-## Board: ESP32-S3 (N8 variant)
+## Board: Adafruit Feather ESP32-S3 (No PSRAM)
 
-Detected via `esptool flash-id` on 2026-06-06.
+Identified 2026-06-06. The definitive ID comes from the USB bus-reported device
+descriptor: **`Feather ESP32-S3 No PSRAM`** (Adafruit, USB **VID 0x239A /
+PID 0x8113**, product 5323). Chip details detected via `esptool flash-id`.
+
+### Board identification
+- **USB descriptor** (`DEVPKEY_Device_BusReportedDeviceDesc`): `Feather ESP32-S3 No PSRAM`
+- **Corroborating evidence:**
+  - 8 MB flash, **no PSRAM** → matches the "No PSRAM" variant
+  - **TinyUF2** bootloader + **TinyUSB** CDC → Adafruit firmware stack
+  - I2C device at **0x36** → onboard **MAX17048** LiPo fuel gauge (standard on this board)
 
 ### Chip
 - **MCU:** ESP32-S3 (QFN56), revision **v0.2**
@@ -62,10 +71,17 @@ All confirmed enabled / present via `espefuse summary`:
 | ffat    | data | fat      | 0x00450000 | 3776 KB  |
 
 The `uf2` factory partition + `ffat` FAT filesystem + dual OTA slots is the
-signature of Adafruit's **TinyUF2 bootloader**, most likely running
-**CircuitPython** (the `ffat` partition is the `CIRCUITPY` USB drive). The exact
-board model can be confirmed by reading `boot_out.txt` from the CIRCUITPY drive
-when the board is booted in app mode.
+signature of Adafruit's **TinyUF2 bootloader**. The currently flashed app is a
+**custom Arduino-style sketch** (see I2C section), not CircuitPython.
+
+## Microphone
+
+**No onboard microphone.** The Adafruit Feather ESP32-S3 (No PSRAM, product 5323)
+does not include a PDM/I2S microphone — its only onboard I2C peripheral is the
+MAX17048 fuel gauge (at 0x36). For audio input, add an external mic:
+- a **PDM mic** breakout wired to I2S clock/data GPIOs, or
+- an **I2S MEMS mic** (e.g. SPH0645 / ICS-43434), optionally via the STEMMA QT /
+  Qwiic I2C connector for an I2C-interfaced mic module.
 
 ## Attached I2C hardware (observed over serial)
 
@@ -76,14 +92,11 @@ REPL/banner) that loops printing an I2C bus scan:
 I2C scan: 0x36,
 ```
 
-- **0x36** — almost certainly the onboard **MAX17048 LiPoly battery monitor /
-  fuel gauge** (standard on Adafruit ESP32-S3 Feather-class boards). Note 0x36 is
-  also the Adafruit seesaw soil-sensor address, but the built-in fuel gauge is the
-  likely match here.
+- **0x36** — the onboard **MAX17048 LiPoly battery monitor / fuel gauge**,
+  confirmed by the board identification (it is built onto the Feather ESP32-S3).
 
 > A **microphone is NOT visible on I2C** — PDM/I2S mics use dedicated data/clock
-> GPIOs, not the I2C bus. Mic presence remains unconfirmed; it requires the exact
-> board model (schematic) or the firmware source.
+> GPIOs, not the I2C bus. See the Microphone section below for the conclusion.
 
 ### Serial-session caveat
 The native USB-CDC port (COM5, Adafruit identity) allows **one clean serial
@@ -100,6 +113,11 @@ serial output, physically reset the board again before each session.
 - A wedged USB-CDC port (error 31, "device not functioning") could not be cleared
   by a Windows PnP disable/enable cycle — it required a physical board reset. The
   wedge was in the app firmware's USB-CDC stack, not the hardware.
+- The board also exposes a USB **mass-storage volume** (seen as drive **D:**,
+  FAT32, label `ESP`) — its TinyUF2/MSC filesystem. Windows could not enumerate
+  files in the root; it was **left untouched (no writes)** to avoid corrupting the
+  board's filesystem. The board identity was obtained from the USB descriptor
+  instead, so reading this volume was unnecessary.
 
 ## Reading chip info
 ```powershell
