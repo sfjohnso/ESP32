@@ -23,6 +23,50 @@ Detected via `esptool flash-id` on 2026-06-06.
 - **ROM:** 384 KB
 - **PSRAM:** none (N8 = 8 MB flash, 0 MB PSRAM)
 
+## On-chip peripherals (from eFuse summary)
+
+All confirmed enabled / present via `espefuse summary`:
+
+| Peripheral | State | Notes |
+|------------|-------|-------|
+| Wi-Fi 802.11 b/g/n | present | 2.4 GHz, on-chip RF |
+| Bluetooth 5 (LE) | present | coexists with Wi-Fi |
+| USB-Serial/JTAG | enabled | `DIS_USB_SERIAL_JTAG = False` |
+| USB-OTG | enabled | `DIS_USB_OTG = False`, internal PHY for device |
+| JTAG | enabled | routed via USB; `SOFT_DIS_JTAG`/`DIS_PAD_JTAG` not set |
+| CAN / TWAI | enabled | `DIS_TWAI = False` |
+| ADC1 & ADC2 | present | factory-calibrated (cal V1 in eFuse) |
+| Temperature sensor | present | `TEMP_CALIB` burned |
+| Dual-core LX7 | enabled | `DIS_APP_CPU = False`; + LP core |
+
+> Note: eFuses only reveal *on-chip* blocks. External hardware wired to GPIOs
+> (sensors, PDM/I2S microphone, display, etc.) is **not** detectable over
+> serial/JTAG — that requires the firmware or the board schematic.
+
+### Security posture (typical open dev board)
+- Secure Boot: **disabled**
+- Flash Encryption: **disabled** (`SPI_BOOT_CRYPT_CNT = 0`)
+- Download mode: **enabled** (not locked)
+- Key blocks 0–5: empty, purpose `USER` (no keys burned)
+- `WR_DIS = 0` (nothing write-protected)
+
+## Partition table (read from flash @ 0x8000)
+
+| Label   | Type | SubType  | Offset     | Size     |
+|---------|------|----------|------------|----------|
+| nvs     | data | nvs      | 0x00009000 | 20 KB    |
+| otadata | data | ota      | 0x0000e000 | 8 KB     |
+| ota_0   | app  | ota_0    | 0x00010000 | 2048 KB  |
+| ota_1   | app  | ota_1    | 0x00210000 | 2048 KB  |
+| uf2     | app  | factory  | 0x00410000 | 256 KB   |
+| ffat    | data | fat      | 0x00450000 | 3776 KB  |
+
+The `uf2` factory partition + `ffat` FAT filesystem + dual OTA slots is the
+signature of Adafruit's **TinyUF2 bootloader**, most likely running
+**CircuitPython** (the `ffat` partition is the `CIRCUITPY` USB drive). The exact
+board model can be confirmed by reading `boot_out.txt` from the CIRCUITPY drive
+when the board is booted in app mode.
+
 ## Connection notes
 - In the application firmware, the board enumerates with Adafruit's USB identity
   (**VID 239A / PID 8113**), typically as **COM5**.
@@ -35,5 +79,18 @@ Detected via `esptool flash-id` on 2026-06-06.
 
 ## Reading chip info
 ```powershell
+# Chip type, flash size, MAC
 python -m esptool --port <COMx> flash-id
+
+# Full eFuse / peripheral / security summary
+python -m espefuse --port <COMx> summary
+
+# Dump + decode the partition table
+python -m esptool --port <COMx> read-flash 0x8000 0xc00 ptable.bin
+python parse_ptable.py
 ```
+
+> Bulk flash reads over the native USB-Serial/JTAG can drop
+> ("Packet content transfer stopped" / error 22) because esptool's RTS-based
+> hard reset re-enumerates the USB device. Small reads (partition table) are
+> reliable; for large dumps, prefer booting to app mode or use a stable session.
