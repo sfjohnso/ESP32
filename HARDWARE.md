@@ -67,6 +67,30 @@ signature of Adafruit's **TinyUF2 bootloader**, most likely running
 board model can be confirmed by reading `boot_out.txt` from the CIRCUITPY drive
 when the board is booted in app mode.
 
+## Attached I2C hardware (observed over serial)
+
+The board is running a **custom Arduino-style sketch** (not CircuitPython — no
+REPL/banner) that loops printing an I2C bus scan:
+
+```
+I2C scan: 0x36,
+```
+
+- **0x36** — almost certainly the onboard **MAX17048 LiPoly battery monitor /
+  fuel gauge** (standard on Adafruit ESP32-S3 Feather-class boards). Note 0x36 is
+  also the Adafruit seesaw soil-sensor address, but the built-in fuel gauge is the
+  likely match here.
+
+> A **microphone is NOT visible on I2C** — PDM/I2S mics use dedicated data/clock
+> GPIOs, not the I2C bus. Mic presence remains unconfirmed; it requires the exact
+> board model (schematic) or the firmware source.
+
+### Serial-session caveat
+The native USB-CDC port (COM5, Adafruit identity) allows **one clean serial
+session per board reset**. Closing the port toggles DTR, which crashes the
+firmware's USB-CDC stack and re-wedges the port (error 31). To capture more
+serial output, physically reset the board again before each session.
+
 ## Connection notes
 - In the application firmware, the board enumerates with Adafruit's USB identity
   (**VID 239A / PID 8113**), typically as **COM5**.
