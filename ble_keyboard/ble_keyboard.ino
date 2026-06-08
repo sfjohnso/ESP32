@@ -177,9 +177,19 @@ static void updateHeartbeat() {
 }
 
 void setup() {
-  Serial.begin(115200);
+  // Proof-of-life FIRST, before any Serial/BLE calls, so we can tell setup ran
+  // even if something later hangs. 3 quick blinks at boot.
   pinMode(LED_PIN, OUTPUT);
-  digitalWrite(LED_PIN, LOW);
+  for (int i = 0; i < 3; i++) {
+    digitalWrite(LED_PIN, HIGH); delay(120);
+    digitalWrite(LED_PIN, LOW);  delay(120);
+  }
+
+  Serial.begin(115200);
+  // CRITICAL on USBMode=hwcdc: make TX non-blocking so Serial.print() does NOT
+  // hang forever when no USB terminal is attached. Without this, setup() blocks
+  // on the first print and the firmware never reaches loop()/advertising.
+  Serial.setTxTimeoutMs(0);
   delay(300);
   Serial.println();
   Serial.println("=== BLE HID Keyboard starting ===");

@@ -29,22 +29,31 @@ try {
     $p = New-Object System.IO.Ports.SerialPort($Port, 115200)
     $p.DtrEnable = $false
     $p.RtsEnable = $false
-    $p.ReadTimeout = 1500
+    $p.ReadTimeout = 1000
     $p.Open()
-    Start-Sleep -Milliseconds 300
-    $p.Write($payload)
-    Start-Sleep -Milliseconds 500
 
-    # Read back any acknowledgement the firmware prints (e.g. "[typed] N chars"
-    # or "[skip] not connected ...").
-    $out = ""
-    $deadline = (Get-Date).AddSeconds(2)
-    while ((Get-Date) -lt $deadline) {
-        if ($p.BytesToRead -gt 0) { $out += $p.ReadExisting() }
-        Start-Sleep -Milliseconds 100
+    # Opening the native USB-Serial/JTAG port can trigger a chip reset
+    # (rst:0x15 USB_UART_CHIP_RESET), which briefly drops the BLE link. Wait for
+    # the board to reboot and the phone to auto-reconnect before sending, so the
+    # text isn't skipped with "[skip] not connected".
+    Start-Sleep -Seconds 5
+    $p.DiscardInBuffer()
+
+    $result = "no ack"
+    for ($try = 1; $try -le 3; $try++) {
+        $p.Write($payload)
+        $ack = ""
+        $deadline = (Get-Date).AddSeconds(3)
+        while ((Get-Date) -lt $deadline) {
+            if ($p.BytesToRead -gt 0) { $ack += $p.ReadExisting() }
+            Start-Sleep -Milliseconds 100
+        }
+        if ($ack -match '\[typed\]') { $result = "OK (try $try): $($ack.Trim())"; break }
+        elseif ($ack -match '\[skip\]') { $result = "not connected (try $try); waiting to reconnect..."; Start-Sleep -Seconds 3 }
+        else { $result = "no ack (try $try)"; Start-Sleep -Seconds 2 }
     }
     $p.Close()
-    if ($out.Trim()) { Write-Host "Board: $out" } else { Write-Host "Sent (no ack received)." }
+    Write-Host $result
 } catch {
     Write-Host "FAILED: $($_.Exception.Message)"
     Write-Host "If this is error 31 / 'not functioning', press RESET on the board and retry."
